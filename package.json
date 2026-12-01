@@ -1,9 +1,9 @@
 {
   "name": "w-ldap",
-  "version": "1.0.85",
+  "version": "1.0.86",
   "main": "dist/w-ldap.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.91"
+    "wsemi": "^1.9.92"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.33"
