@@ -50,7 +50,7 @@
 - Samba 4.17 之 `samba-tool user create <帳號> <密碼> --use-username-as-cn` 使 CN 等於帳號(條目 Path 可精確預期),每個約 0.4 秒;佈建後之密碼原則(`samba-tool domain passwordsettings show` 實查):複雜度開、最短 7 字元(`2020-01-01T00:00:00` 可)、帳號鎖定門檻 0(錯誤密碼之案例不會鎖住測試帳號);sAMAccountName 不允許 `*`,允許 `(`、`)`、`&`.
 - ADSI(未加入網域之 Windows,繁中語系)對 Samba AD 之實測結局:密碼錯誤、帳號不存在皆 `使用者名稱或密碼不正確。\r\n`;未監聽之埠 `無法操作伺服器。\r\n`(約 2.4 秒);`TEST\帳號`、`帳號@test.local` 綁定成功但 logIn 之 samaccountname 篩選查無 → `{success:null}`,listUsers 則回全部(45 筆,含群組);帳號大小寫不同(`WLDAPUSER`)可登入並回 samaccountname 為 `wldapuser` 之條目;含括號之帳號 `wldap(x)` 未跳脫仍可登入;小寫 `ldap://` 與省略 base DN 之 ldappath 皆可.
 - 整合測試之修前紅要用 cc23d9a 之 WLdap 與 exe 成對(舊 exe 只讀命令列);副本與突變副本與主測試共用容器名與埠,只能依序跑.舊二進位用 `git cat-file blob <rev>:<path>` 取出(不經換行轉換).
-- 他 repo 是否占用某埠:用 Grep 工具於 `C:\opensrc` 搜 `\b<埠>\b` 並排除 node_modules、dist、docs、tmp;命中資料檔之數值不算.
+- 他 repo 是否占用某埠:用 Grep 工具於自有套件庫之根搜 `\b<埠>\b` 並排除 node_modules、dist、docs、tmp;命中資料檔之數值不算.
 - 在 Git Bash 手動驗 docker 引數時,含 `=/` 之引數會被 MSYS 路徑轉換改寫:`--filter 'name=^/w-ldap-test-samba-ad$'` 實際送出 `name=^C:/Program Files/Git/w-ldap-test-samba-ad$`,對存活容器也比不到,曾因此誤判測試之 after 回驗無效而改碼(已還原).手動驗證這類引數要加 `MSYS_NO_PATHCONV=1` 或改由 node `execFile` 送(測試本身走 execFile,不受影響);懷疑時先用 `node -e "console.log(process.argv)" <引數>` 看實際收到什麼.docker 29.6 之 name 過濾器 `^/<名>$`、`^<名>$`、子字串皆可比到.
 - `String.prototype.replace` 之第二參數為字串時會解讀 `` $` ``、`$&` 等序列;取代內容含 `$`(如樣板字串 `^/${ctName}$`)要用函式形式 `() => 字串`.產生突變副本之腳本加「恰好出現一次」之守門,才抓得到取代失敗.
 
@@ -66,6 +66,13 @@
 - **變異驗證腳本**的陷阱:工作樹檔案為 CRLF(autocrlf=true),變異文字含 `\n` 會在 CRLF 檔上「0 次命中」;腳本要有「恰好命中一次」的守門,且片段勿含換行.測試檔因變異而載入即失敗(如清單形狀變了)也算擊殺,但要與「有案例紅」分開記.
 - **測試鎖等待**:同機多套件並行時 `quiet-run --lock` 常等 2~9 分鐘;批次跑(變異、修前紅)宜包成單一腳本一次取放鎖,不要逐項各取一次.
 - 每次 `ensureBins()` 的快取命中成本實測約 0.57 ms(200 次平均,行程內記憶校驗結果),不必在 `WLdap` 內自行記憶.
+
+## opt.timeout 之判定與觀察(lw951,2026-12-06)之經驗
+
+- `ispint`/`isint` 依數學定義判定:`Infinity`、`'0x10'`、`3000000000`、`2 ** 60` 皆為真;wsemi `execCli` 對 `opt.timeoutMs` 以 `iseint(v, { use: 'timer', min: 1 })` 判定,上列皆為無效而**退回其預設 120000**——套件自行以 `ispint` 把關再原樣轉交,等於把「不設限」變成「120 秒」.轉交給下層函數之數值,上層須用與下層同一判定與同一範圍,並轉成數值後再交(檢測之值即使用之值).
+- 觀察 `execCli` 實際採用之逾時,不必等它逾時:於子行程載入 WLdap 之前包 `child_process.spawn`(並 `module.syncBuiltinESMExports()` 使 ESM 具名匯入取得包裝)與全域 `setTimeout`,記「spawn 後第一個 `setTimeout` 之延遲」(其間無他計時器).`test/tools/runWLdap.mjs` 之 `recordTimer`、`optList`(同行程依序多個 opt)、`$special`(JSON 無法承載之 `Infinity`、`NaN`、包裝物件、BigInt)為此而設.逾時觸發時 `execCli` 另起 `taskkill` 並設 3 秒保險計時器,故須以 spawn 之檔名過濾.
+- `String.prototype.trim` 依規格視 U+FEFF 為空白,讀入之輸出檔開頭 BOM 不需另剝;`fs.readFileSync(fp, 'utf8')` 不去 BOM.
+- 本庫之 `src/WLdap.mjs` 與 `README.md` 為 CRLF:Edit 工具改多行時會保留 CRLF(改後以 `grep -c` 核對無不帶 CR 之列即可);Write／Edit 之參數內 `﻿` 會被解碼為實體字元,測試中之不可見字元一律以 `String.fromCharCode(0xFEFF)` 表示.
 
 ## 文件撰寫
 

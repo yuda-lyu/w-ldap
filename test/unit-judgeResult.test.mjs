@@ -117,6 +117,12 @@ describe('unit-judgeResult', function() {
         assert.strict.deepEqual(judgeText(b64('{"error":{"a":1}}')), { state: 'error', msg: `${pre}error is not a string` })
     })
 
+    it('error 為數字、null、陣列、布林(非原始字串)→ error is not a string(P01e, L12)', function() {
+        for (let s of ['5', 'null', '["x"]', 'true', '{}']) {
+            assert.strict.deepEqual(judgeText(b64(`{"error":${s}}`)), { state: 'error', msg: `${pre}error is not a string` }, s)
+        }
+    })
+
     it('error 為非空字串 → 原文拒絕(P01e, A26)', function() {
         assert.strict.deepEqual(judgeText(b64('{"error":"無法操作伺服器。\\r\\n"}')), { state: 'error', msg: '無法操作伺服器。\r\n' })
     })
@@ -135,6 +141,25 @@ describe('unit-judgeResult', function() {
 
     it('success 為 null → resolve 整個 {success:null}(P01f, A29, Q4)', function() {
         assert.strict.deepEqual(judgeText(b64('{"success":null}')), { state: 'success', msg: { success: null } })
+    })
+
+    it('前後空白含 U+FEFF 之各種組合皆去除後再判定; 夾在內容中間者不去除(P01f, L9)', function() {
+        let ok = b64('{"success":{"a":1}}')
+        let want = { state: 'success', msg: { a: 1 } }
+        let bom = String.fromCharCode(0xFEFF)
+
+        //前後之 BOM 與空白: 單一 BOM、連續 BOM、BOM 與空白交錯、尾端 BOM
+        for (let text of [`${bom}${ok}`, `${bom}${bom}${ok}`, `${bom} \r\n${ok}\r\n${bom}`, ` ${bom}${ok}`, `${ok}${bom}`, `\t${bom}${bom}\n${ok} ${bom} ${bom}`]) {
+            assert.strict.deepEqual(judgeText(text), want, JSON.stringify(text))
+        }
+
+        //只有 BOM 或空白: empty
+        for (let text of [`${bom}${bom}`, `${bom} \r\n${bom}`]) {
+            assert.strict.deepEqual(judgeText(text), { state: 'error', msg: `${pre}empty` }, JSON.stringify(text))
+        }
+
+        //夾在內容中間之 BOM 不去除, 為非 base64
+        assert.strict.deepEqual(judgeText(`${ok.slice(0, 8)}${bom}${ok.slice(8)}`), { state: 'error', msg: `${pre}not base64` })
     })
 
     it('帶 BOM 與尾端換行之輸出仍可解(P01f)', function() {

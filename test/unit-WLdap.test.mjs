@@ -192,6 +192,95 @@ describe('unit-WLdap', function() {
             assert.strict.equal(r2.outcome, 'resolve', JSON.stringify(r2.value))
         })
 
+        it('opt.timeout 之有效計時: 有效整數(1~2147483647, 可為數字字串)原樣採用, 其餘一律視為未給(不設限=2147483647), 不退回 execCli 之預設 120000(R07, 中4/L4)', function() {
+            let max = 2147483647
+            //[說明, opt, 預期 execCli 實際採用之逾時毫秒]; 預期值取自 JSDoc(opt.timeout 為 1~2147483647 之整數, 未給或非預期者不設限)與 execCli 之有效範圍(1~2147483647)
+            let rows = [
+                ['未給', {}, max],
+                ['null', { timeout: null }, max],
+                ['1(下界)', { timeout: 1 }, 1],
+                ['1000', { timeout: 1000 }, 1000],
+                ['2147483647(上界)', { timeout: 2147483647 }, 2147483647],
+                ['數字字串 \'1000\'', { timeout: '1000' }, 1000],
+                ['含空白之數字字串', { timeout: ' 1000 ' }, 1000],
+                ['指數寫法之數字字串 \'1e3\'', { timeout: '1e3' }, 1000],
+                ['2147483648(上界+1)', { timeout: 2147483648 }, max],
+                ['3000000000', { timeout: 3000000000 }, max],
+                ['Infinity', { timeout: { $special: 'Infinity' } }, max],
+                ['-Infinity', { timeout: { $special: '-Infinity' } }, max],
+                ['2 ** 60', { timeout: 2 ** 60 }, max],
+                ['\'0x10\'', { timeout: '0x10' }, max],
+                ['超界之數字字串 \'3000000000\'', { timeout: '3000000000' }, max],
+                ['數字字串 \'2147483647\'(上界)', { timeout: '2147483647' }, max],
+                ['數字字串 \'2147483648\'(上界+1)', { timeout: '2147483648' }, max],
+                ['\'+1000\'', { timeout: '+1000' }, 1000],
+                ['\'1.0\'', { timeout: '1.0' }, 1],
+                ['\'Infinity\'', { timeout: 'Infinity' }, max],
+                ['\'1e400\'(溢位)', { timeout: '1e400' }, max],
+                ['\'0b11\'(二進位)', { timeout: '0b11' }, max],
+                ['\'0o7\'(八進位)', { timeout: '0o7' }, max],
+                ['\'9007199254740993\'(非安全整數)', { timeout: '9007199254740993' }, max],
+                ['0', { timeout: 0 }, max],
+                ['-1', { timeout: -1 }, max],
+                ['1.5', { timeout: 1.5 }, max],
+                ['\'1.5\'', { timeout: '1.5' }, max],
+                ['NaN', { timeout: { $special: 'NaN' } }, max],
+                ['\'abc\'', { timeout: 'abc' }, max],
+                ['空字串', { timeout: '' }, max],
+                ['true', { timeout: true }, max],
+                ['物件', { timeout: { a: 1 } }, max],
+                ['空陣列', { timeout: [] }, max],
+                ['包裝物件 new Number(5)', { timeout: { $special: 'wrapNumber' } }, max],
+                ['BigInt', { timeout: { $special: 'bigint' } }, max],
+            ]
+
+            //前提: 預期值不含 execCli 之預設 120000(修前超界者即退回該值), 且同時含上界、下界與中間值, 使取值錯誤(夾限、退回預設、未轉值)無法與預期巧合
+            assert.ok(rows.every((x) => x[2] !== 120000), '預期值不得含 execCli 之預設 120000')
+            let wants = new Set(rows.map((x) => x[2]))
+            assert.ok(wants.has(1) && wants.has(1000) && wants.has(max) && wants.size === 3, `預期值須恰為下界 1、中間值 1000、上界 ${max} 三種: ${[...wants].join(',')}`)
+
+            let fd = h.makeSandbox(fdRoot, 'timeout-eff', { exe: 'stub', fpStub, behavior: { file: 'json', content: '{"success":{"a":1}}' } })
+            let r = h.runWLdap(fd, { input: base(), recordTimer: true, optList: rows.map((x) => x[1]) })
+            assert.strict.equal(r.list.length, rows.length)
+
+            //逐列比對, 不符者全部收集後一次斷言(失敗時列出所有不符之列)
+            let bad = []
+            r.list.forEach((x, i) => {
+                let [name, , expected] = rows[i]
+
+                //逾時時 execCli 另起 taskkill 並設 3 秒保險計時器, 故只取啟動 exe 後之那一個
+                let ts = x.timers.filter((t) => t.file === 'connLDAP.net4.8.exe')
+                if (ts.length !== 1) {
+                    bad.push(`${name}: 啟動 exe 後之計時器應恰 1 個, 實為 ${JSON.stringify(x.timers)}`)
+                    return
+                }
+                if (ts[0].delay !== expected) {
+                    bad.push(`${name}: execCli 採用之逾時為 ${ts[0].delay}, 應為 ${expected}`)
+                }
+
+                //不設限者不得逾時; 1 毫秒、1000 毫秒者是否逾時取決於 exe 啟動快慢, 不斷言結局
+                if (expected === max && x.outcome !== 'resolve') {
+                    bad.push(`${name}: 不設限卻 ${x.outcome}: ${JSON.stringify(x.value)}`)
+                }
+            })
+            assert.strict.deepEqual(bad, [])
+        })
+
+        it('opt.timeout 為含空白或指數寫法之數字字串 → 逾時訊息為轉值後之數字, 不回顯原字串(R07, 中4/L4)', function() {
+            let t0 = Date.now()
+            let fd = h.makeSandbox(fdRoot, 'timeout-msg', { exe: 'stub', fpStub, behavior: { sleepMs: 8000, file: 'json', content: '{"success":{"a":1}}' } })
+            let r = h.runWLdap(fd, { input: base(), recordTimer: true, optList: [{ timeout: ' 1000 ' }, { timeout: '1e3' }, { timeout: '1000' }] })
+            let ms = Date.now() - t0
+            assert.strict.equal(r.list.length, 3)
+            r.list.forEach((x, i) => {
+                expectReject(x)
+                assert.ok(x.value.startsWith('timeout[1000ms]:'), `${i}: ${x.value}`)
+                assert.strict.equal(x.timers.find((t) => t.file === 'connLDAP.net4.8.exe').delay, 1000, `${i}`)
+            })
+            assert.ok(ms < 24000, `${ms}ms`)
+            assert.strict.equal(h.isAlive(r.stubPid), false)
+        })
+
         it('並發 20 次各自對應且無殘檔(A36)', function() {
             let fd = h.makeSandbox(fdRoot, 'parallel', { exe: 'stub', fpStub, behavior: { file: 'echo' } })
             let r = h.runWLdap(fd, { input: base(), parallel: 20 })

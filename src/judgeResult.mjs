@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import b642str from 'wsemi/src/b642str.mjs'
 import j2o from 'wsemi/src/j2o.mjs'
@@ -71,13 +72,9 @@ function judgeFile(file) {
         return rErr(`${preInvalid}unreadable(${get(file, 'msg', '')})`)
     }
 
-    //text, 去開頭BOM(exe以UTF-8含BOM寫檔)與前後空白
+    //text, 去前後空白(exe以UTF-8含BOM寫檔, 讀入後開頭帶U+FEFF; trim依規格視U+FEFF為空白, 一併去除, 不需另剝)
     let text = get(file, 'text')
-    text = String(isestr(text) ? text : '')
-    if (text.charAt(0) === String.fromCharCode(65279)) {
-        text = text.slice(1)
-    }
-    text = text.trim()
+    text = String(isestr(text) ? text : '').trim()
     if (text === '') {
         return rErr(`${preInvalid}empty`)
     }
@@ -111,7 +108,7 @@ function judgeFile(file) {
     //error
     if (hasOwn('error')) {
         let err = output.error
-        if (typeof err !== 'string') {
+        if (!isstr(err)) {
             return rErr(`${preInvalid}error is not a string`)
         }
         if (err === '') {

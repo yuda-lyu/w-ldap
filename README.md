@@ -117,3 +117,14 @@ Source: `bin/connLDAP/` of the GitHub repository `yuda-lyu/w-ldap`, pinned to th
 - The output file of each call is written to the operating system's temporary folder, not next to the executable (see *Output file*).
 - A failure to obtain the executable rejects with the string `ensureBins[<code>]: <message>` (`<code>` is `E_OFFLINE_MISSING`, `E_HASH_MISMATCH`, `E_SIZE_MISMATCH`, `E_HTTP`, `E_NETWORK`, ...) before anything is started (for `E_OFFLINE_MISSING` the string holds no paths and no SHA-256, see *Where to put the files when offline*). Before, a missing executable rejected with the string `can not find folder for connLDAP`.
 - `srcVB/connLDAP/connLDAP.vbproj` now builds into `bin/connLDAP/` (was `srcVB/connLDAP/bin/Debug` and `bin/Release`).
+
+### Option: opt.timeout
+
+`WLdap(input, { timeout })` limits the time of one call. `timeout` is a number of milliseconds: an integer from `1` to `2147483647`. A numeric string is accepted and read like a number (surrounding spaces are ignored; `'60000'`, `'6e4'` and `'60000.0'` all mean `60000`). When the time is up the .NET program is killed and the call rejects with the string `timeout[<ms>ms]:...`, where `<ms>` is the number that was used.
+
+When `timeout` is not given, or is anything else (`0`, a negative or fractional number, `Infinity`, a number above `2147483647`, `'0x10'`, `'abc'`, a wrapper object, ...), there is no limit: the timer maximum `2147483647` ms (about 24.8 days) is used. No other default timeout applies. If the LDAP server accepts the connection but never answers, the .NET program ends by itself with an error after about 240 seconds.
+
+### Breaking changes: opt.timeout
+
+- `Infinity`, numbers above `2147483647` (for example `3000000000`), `2 ** 60`, and strings such as `'0x10'`, `'Infinity'`, `'1e400'`, `'0b11'` or `'3000000000'` used to end the call after 120000 ms (rejecting with `timeout[Infinityms]:...` and so on), although the documentation says that a missing or invalid `timeout` means no limit. They now mean no limit, like every other value that is not an integer from `1` to `2147483647`.
+- The number in `timeout[<ms>ms]` is now the converted number that was used: `' 1000 '` and `'1e3'` give `timeout[1000ms]`; before, the given string was copied into the message (`timeout[ 1000 ms]`). The time limit itself of every valid value is unchanged.
