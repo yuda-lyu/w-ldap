@@ -8,8 +8,26 @@ A LDAP tool for windows.
 [![npm download](https://img.shields.io/npm/dm/w-ldap.svg)](https://npmjs.org/package/w-ldap) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-ldap.svg)](https://www.jsdelivr.com/package/npm/w-ldap)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-ldap/global.html).
+## 定位
+於Windows進行AD(LDAP)登入驗證與取得使用者清單
+
+## 何時用 / 不適用
+- 適用:Windows 上之 Node.js 服務以帳號密碼向 AD(LDAP)驗證登入(`mode: 'logIn'`)
+- 適用:取得 AD 中帶 `sAMAccountName` 屬性之項目清單供帳號或權限同步(`mode: 'listUsers'`;未限定物件類別,須自行篩選)
+- 適用:無法連外之主機以鏡像預先放置執行檔後使用(見〈External executables〉)
+- 不適用:非 Windows 環境(以 .NET Framework 執行檔連接 LDAP)
+- 不適用:自訂查詢條件、群組查詢或寫入目錄(只提供 `logIn` 與 `listUsers`,查詢以 `sAMAccountName` 屬性進行)
+- 不適用:瀏覽器端之權杖登入狀態檢查與登出流程,請用 `w-ui-loginout`(該套件亦不含帳密輸入畫面)
+
+## API 一覽
+<!-- wpt:api:start files=WLdap.mjs,ensureBins.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WLdap | input, input.mode, input.account, input.password, input.ldappath, [opt], [opt.ver], [opt.timeout] | 呼叫LDAP服務進行登入或取得使用者清單，係呼叫Net程式呼叫LDAP取得資料，故會有Net Framework版本與作業系統限制 |
+| ensureBins | [opt] | 取得本套件之外部執行檔組connLDAP(connLDAP.net4.5.exe、connLDAP.net4.6.exe、connLDAP.net4.7.2.exe、connLDAP.net4.8.exe與其相鄰之Newtonsoft.Json.dll): 首次使用時下載(或自鏡像取得)並以bin/manifest.json之SHA-256與大小逐檔校驗，整組發布於同一資料夾，之後自快取取得(亦校驗) |
+
+<!-- wpt:api:end -->
 
 ## Core
 > `w-ldap` is based on the `Microsoft .Net Framework`, and only run in `Windows`.
@@ -128,3 +146,30 @@ When `timeout` is not given, or is anything else (`0`, a negative or fractional 
 
 - `Infinity`, numbers above `2147483647` (for example `3000000000`), `2 ** 60`, and strings such as `'0x10'`, `'Infinity'`, `'1e400'`, `'0b11'` or `'3000000000'` used to end the call after 120000 ms (rejecting with `timeout[Infinityms]:...` and so on), although the documentation says that a missing or invalid `timeout` means no limit. They now mean no limit, like every other value that is not an integer from `1` to `2147483647`.
 - The number in `timeout[<ms>ms]` is now the converted number that was used: `' 1000 '` and `'1e3'` give `timeout[1000ms]`; before, the given string was copied into the message (`timeout[ 1000 ms]`). The time limit itself of every valid value is unchanged.
+
+## 用法
+前置條件:Windows、.NET Framework(預設 4.8)、可連線之 AD 與有效帳密;首次使用會自 GitHub 下載執行檔(離線部署見〈External executables〉)。把 `{account}` 等佔位字換成實際值。
+
+```alias
+import WLdap from 'w-ldap'
+
+let input = {
+    account: '{account}',
+    password: '{password}',
+    ldappath: 'LDAP://{PATH}',
+}
+
+try {
+    let user = await WLdap({ ...input, mode: 'logIn' }, { timeout: 60000 })
+    console.log('logIn', user)
+
+    let users = await WLdap({ ...input, mode: 'listUsers' }, { timeout: 60000 })
+    console.log('listUsers', users.length)
+}
+catch (err) {
+    console.log('catch', err)
+}
+```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-ldap/global.html).
