@@ -26,6 +26,7 @@
 - 2026-12-06(任務 lw951,第 951 項③,工作樹未提交、未發布;`package.json` 版本 1.0.91 未動):①`opt.timeout` 改以 wsemi `iseint(v, { use: 'timer', min: 1 })` 判定並轉值(RB17):有效整數(1~2147483647,數字或數字字串)原樣交 `execCli`,超界或非預期者視為未給、不設限(2147483647),不再被 `execCli` 退回 120000 毫秒(修前紅:`unit-WLdap` 之計時 36 列中 12 列採用 120000、訊息 1 案回顯原字串;修後全綠);②`judgeResult` 去除手剝 BOM(`trim` 已含 U+FEFF)、`error` 欄改 `isstr`(行為等價,以新增之 BOM 組合案與 `error` 各型別案釘住);③`test/tools/runWLdap.mjs` 新增 `optList`、`recordTimer`、`$special` 供測試記錄 `execCli` 實際採用之逾時.全套 `npm test` 100 passing / 0 failing(含 Docker Samba 整合;基準 96;新增 4 案:`unit-WLdap` 2、`unit-judgeResult` 2);未連動升版,README 已補〈Option: opt.timeout〉與〈Breaking changes: opt.timeout〉.未處理(併他項):L7 併第 917 項、L10 併第 920 項(皆待主控);L1~L3、L5、L6、L8、L11、L13、L14 保留.
 
 - 2026-11-18(跟跑 wsemi 1.9.64,V20): 離線缺檔(`E_OFFLINE_MISSING`)之訊息不再含路徑與 sha256,`api-ensureBins` 之 T6 兩案、環境變數案、套件根案、主函數字串案與 `unit-WLdap` 之離線缺檔案改驗 `err.missing[]`(含 `bundle.files[]` 逐檔、鏡像欄位),`WLdap()` 之字串改為只含組名與「呼叫 `ensureBins()` 讀 `err.missing[]`」之固定說明(`ensureBins[E_OFFLINE_MISSING]: …`),README 已補放置位置之讀法;全套 `npm test` 96 passing / 0 failing(修前 90 passing + 6 failing);包裝之 2 式變異(字串夾帶快取路徑、改回透傳)各被 `unit-WLdap` 之離線缺檔案與 `api-ensureBins` 之主函數字串案 2/2 殺.
+- 現況(2026-12-15,wsemi 1.9.114;未發布): `src/ensureBins.mjs` 只把使用端之 `opt` 以 `callerOpt` 交給 wsemi `fsEnsureBins`,由 wsemi 一處檢測(非一般物件或不可讀即以 `E_ARG` 拒收,只取自有屬性、每鍵讀一次,不收 `pkgRoot`、`floatingManifestUrl`),本套件不自行解構.測試 `test/unit-ensureBinsOpt.test.mjs`(4 案).
 
 - 2026-10-29:全套 `npm test` 綠(含 Docker Samba 整合),見該任務(bin-ldap)之修正報告;主控之 scan-bins 工具以 `--only w-ldap` 檢查為 OK.
 - 最近一次發布版本:未發布(1.0.39 為發布前版本).
