@@ -1,13 +1,13 @@
 {
   "name": "w-ldap",
-  "version": "1.0.107",
+  "version": "1.0.108",
   "description": "於Windows進行AD(LDAP)登入驗證與取得使用者清單",
   "main": "dist/w-ldap.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.128"
+    "wsemi": "^1.9.129"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.43"
+    "w-package-tools": "^1.1.45"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
