@@ -24,7 +24,7 @@ A LDAP tool for windows.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WLdap | input, input.mode, input.account, input.password, input.ldappath, [opt], [opt.ver], [opt.timeout] | 呼叫LDAP服務進行登入或取得使用者清單，係呼叫Net程式呼叫LDAP取得資料，故會有Net Framework版本與作業系統限制 |
+| WLdap | input, input.mode, input.account, input.password, input.ldappath, [opt], [opt.ver], [opt.timeout], [opt.debug], [opt.funLog] | 呼叫LDAP服務進行登入或取得使用者清單，係呼叫Net程式呼叫LDAP取得資料，故會有Net Framework版本與作業系統限制 |
 | ensureBins | [opt] | 取得本套件之外部執行檔組connLDAP(connLDAP.net4.5.exe、connLDAP.net4.6.exe、connLDAP.net4.7.2.exe、connLDAP.net4.8.exe與其相鄰之Newtonsoft.Json.dll): 首次使用時下載(或自鏡像取得)並以bin/manifest.json之SHA-256與大小逐檔校驗，整組發布於同一資料夾，之後自快取取得(亦校驗) |
 
 <!-- wpt:api:end -->
@@ -42,6 +42,7 @@ npm i w-ldap
 #### Example:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-ldap/blob/master/g.mjs)]
 ```alias
+import w from 'wsemi'
 import WLdap from 'w-ldap'
 
 async function test() {
@@ -80,6 +81,33 @@ test()
 //     //LDAP user information
 // }
 // see logIn.txt and listUsers.txt for details
+```
+
+### Input and options
+
+- `input` and `opt` must be plain objects. Only their own properties are read, each one once. Anything else as `input` (an array, a class instance, `null`, ...) rejects with `invalid input`; anything else as `opt` counts as not given.
+- `mode`, `account`, `password` and `ldappath` are required. A missing, empty or unreadable one rejects with a fixed string and nothing is started: `input.mode needs to be 'logIn' or 'listUsers'`, `invalid input.account`, `invalid input.password`, `invalid input.ldappath`. There is no default server: `ldappath` is never replaced by another address.
+- Every rejection is a string. The strings written by this package contain neither the account nor the password.
+- `opt.debug` (default `false`) and `opt.funLog` (default `console.warn`): with `debug: true`, an unknown key of `opt` or a value that is not used is reported once per process. The warning names the key, never the value.
+
+### Integers in the result
+
+An LDAP entry has the form `{ Path, Properties }`, and each property is an array. Active Directory stores some properties as 64-bit integers, which a JavaScript number cannot always hold. An integer outside `-9007199254740991` to `9007199254740991` (`Number.MAX_SAFE_INTEGER`) is therefore returned as a **string** with exactly the digits of the directory; an integer inside this range is a **number**. The type depends on the value, not on the name of the property:
+
+| Property | Content | Type in the result |
+|---|---|---|
+| `accountexpires` | time | string for a date and for `'9223372036854775807'` (never expires); number for `0` (never expires) |
+| `pwdlastset` | time | string for a date; number for `0` (must change at next logon) |
+| `lastlogon`, `lastlogontimestamp`, `lastlogoff`, `badpasswordtime`, `lockouttime` | time | string for a date; number for `0` |
+| `usnchanged`, `usncreated` | counter | number up to `9007199254740991`, string above |
+| `maxpwdage`, `minpwdage`, `lockoutduration`, `lockoutobservationwindow` | time span (negative) | number; string for `'-9223372036854775808'` (no limit) |
+| any other integer, such as `useraccountcontrol` | | the same rule |
+
+A time is the number of 100-nanosecond intervals since 1601-01-01 (UTC). `BigInt(...)` accepts both types:
+
+```alias
+let ticks = BigInt(user.Properties.pwdlastset[0]) //string or number
+let date = new Date(Number(ticks / 10000n - 11644473600000n))
 ```
 
 ### External executables
@@ -127,6 +155,9 @@ Source: `bin/connLDAP/` of the GitHub repository `yuda-lyu/w-ldap`, pinned to th
   }
   ```
 - **Output file**: the executable writes its result to a file next to itself, named from a relative path given by `WLdap`. `WLdap` points it to the operating system's temporary folder (`os.tmpdir()`), reads it and deletes it, so nothing is written into the bundle folder (which may be shared or read-only). If the temporary folder and the bundle folder are on different drives, a relative path does not exist and the file is written into the bundle folder instead (which then must be writable).
+  - The file name is `_wldap_` followed by 32 letters and digits.
+  - If another program (a virus scanner, a backup, ...) holds the finished file, `WLdap` reads it again for up to about 2 seconds before it rejects.
+  - A file can be left behind when the process ends in the middle of a call. The first call of each process removes such files from the folder it uses: only regular files whose whole name has the form above and that were last modified more than 24 hours ago. Nothing else is touched, and a file that cannot be removed is skipped.
 
 ### Breaking changes: external executables
 
@@ -138,7 +169,7 @@ Source: `bin/connLDAP/` of the GitHub repository `yuda-lyu/w-ldap`, pinned to th
 
 ### Option: opt.timeout
 
-`WLdap(input, { timeout })` limits the time of one call. `timeout` is a number of milliseconds: an integer from `1` to `2147483647`. A numeric string is accepted and read like a number (surrounding spaces are ignored; `'60000'`, `'6e4'` and `'60000.0'` all mean `60000`). When the time is up the .NET program is killed and the call rejects with the string `timeout[<ms>ms]:...`, where `<ms>` is the number that was used.
+`WLdap(input, { timeout })` limits the running time of the .NET program. The time needed to obtain the program on first use (download and check, see *External executables*) and to read its output afterwards is not included, so the first call can take longer than `timeout`; call `WLdap.ensureBins()` beforehand (for example when your service starts) to avoid this wait. `timeout` is a number of milliseconds: an integer from `1` to `2147483647`. A numeric string is accepted and read like a number (surrounding spaces are ignored; `'60000'`, `'6e4'` and `'60000.0'` all mean `60000`). When the time is up the .NET program is killed and the call rejects with the string `timeout[<ms>ms]:...`, where `<ms>` is the number that was used.
 
 When `timeout` is not given, or is anything else (`0`, a negative or fractional number, `Infinity`, a number above `2147483647`, `'0x10'`, `'abc'`, a wrapper object, ...), there is no limit: the timer maximum `2147483647` ms (about 24.8 days) is used. No other default timeout applies. If the LDAP server accepts the connection but never answers, the .NET program ends by itself with an error after about 240 seconds.
 
@@ -146,6 +177,13 @@ When `timeout` is not given, or is anything else (`0`, a negative or fractional 
 
 - `Infinity`, numbers above `2147483647` (for example `3000000000`), `2 ** 60`, and strings such as `'0x10'`, `'Infinity'`, `'1e400'`, `'0b11'` or `'3000000000'` used to end the call after 120000 ms (rejecting with `timeout[Infinityms]:...` and so on), although the documentation says that a missing or invalid `timeout` means no limit. They now mean no limit, like every other value that is not an integer from `1` to `2147483647`.
 - The number in `timeout[<ms>ms]` is now the converted number that was used: `' 1000 '` and `'1e3'` give `timeout[1000ms]`; before, the given string was copied into the message (`timeout[ 1000 ms]`). The time limit itself of every valid value is unchanged.
+
+### Breaking changes: result integers, input and output file (after 1.0.108)
+
+- **Integers beyond the safe range are strings.** Before: every integer was a number, so `accountexpires` `9223372036854775807` was returned as `9223372036854776000`. Now: an integer outside `-9007199254740991` to `9007199254740991` is a string with the digits of the directory (`'9223372036854775807'`); all other integers, decimals and exponents are unchanged. What to do: convert the properties listed under *Integers in the result* with `BigInt(...)` before calculating or comparing (`+` with a string joins text), and allow a string where the value is stored or checked as a number.
+- **`input` and `opt` must be plain objects, and only their own properties are used.** Before: a class instance and inherited properties were accepted. Now: such an `input` rejects with `invalid input`, a missing own property rejects like one that is not given, and such an `opt` counts as not given. What to do: pass a plain object, for example `{ mode, account, password, ldappath }` or `{ ...settings }`.
+- **A property that cannot be read no longer rejects with an `Error` object.** Before: an error thrown by a getter of `input` or `opt` was passed on. Now: a property of `input` rejects with its fixed string (such as `invalid input.account`), a property of `opt` counts as not given. What to do: nothing, unless your code expects that `Error`.
+- **The output file is named `_wldap_<32 letters and digits>`** (before: `_<32 letters and digits>`), and files left behind are removed as described under *Output file*. Files with the old name are not removed. What to do: nothing, unless a rule of yours (such as a virus scanner exclusion) refers to the old name; old files in the temporary folder can be deleted by hand.
 
 ## 用法
 前置條件:Windows、.NET Framework(預設 4.8)、可連線之 AD 與有效帳密;首次使用會自 GitHub 下載執行檔(離線部署見〈External executables〉)。把 `{account}` 等佔位字換成實際值。

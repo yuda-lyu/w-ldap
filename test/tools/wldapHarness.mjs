@@ -1,4 +1,4 @@
-// unit-WLdap 與 api-ldap-sambaAd 測試之共用工具: 編譯替身與探針、建沙箱、以子行程呼叫 WLdap
+// unit-WLdap 系列、unit-examples 與 api-ldap-sambaAd 測試之共用工具: 編譯替身與探針、建沙箱、以子行程呼叫 WLdap
 // 沙箱為一個迷你套件(套件根＝沙箱資料夾): src/ 為 repo 之 src/*.mjs 副本, bin/manifest.json 描述沙箱要用的 exe 組,
 //   mirror/ 為離線鏡像(W_BIN_MIRROR, 每檔存成 <鏡像>/w-ldap/<sha256>/<組內路徑>), 子行程設 W_BIN_OFFLINE=1, 故 WLdap 走真正的 ensureBins 取得 exe(不連網),
 //   快取在沙箱內 bin-cache/, 作業系統暫存夾(TEMP/TMP)指向沙箱內 tmp/ 以檢查輸出檔落點與殘檔
@@ -248,6 +248,7 @@ export default {
     findCsc,
     compileCs,
     makeSandbox,
+    envOf,
     withSubstDrive,
     runWLdap,
     runEnsure,

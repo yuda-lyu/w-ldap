@@ -7,7 +7,7 @@
 //   exitCode(int, 預設0), sleepMs(int), stdout(string), stderr(string)
 //   file: none(不寫檔, 預設) | raw(原樣寫 content) | json(寫 base64(content)) | echo(寫 base64({"success":<收到之輸入>}))
 //   content(string), bom(bool, 預設true, 真 exe 以 Encoding.UTF8 寫檔故帶 BOM)
-//   holdMs(int, 寫檔後以子程序用不含 FileShare.Delete 之模式持有輸出檔, 模擬他程序占用)
+//   holdMs(int, 寫檔後以子程序用不含 FileShare.Delete 之模式持有輸出檔, 模擬他程序占用), holdShare(string, 'read' 預設: 他程序仍可讀 | 'none': 他程序亦不可讀)
 // 另把自身 PID、收到之命令列、stdin 內容、輸出檔實際路徑分別寫入 stub-pid.txt、stub-cmdline.txt、stub-stdin.txt、stub-outpath.txt, 供測試斷言
 using System;
 using System.Collections.Generic;
@@ -42,9 +42,9 @@ class StubConnLdap {
 
     static int run(string[] args) {
 
-        //占檔模式: --hold <path> <ms>
-        if (args.Length == 3 && args[0] == "--hold") {
-            using (var fsHold = new FileStream(args[1], FileMode.Open, FileAccess.Read, FileShare.Read)) {
+        //占檔模式: --hold <path> <ms> <read|none>
+        if (args.Length == 4 && args[0] == "--hold") {
+            using (var fsHold = new FileStream(args[1], FileMode.Open, FileAccess.Read, args[3] == "none" ? FileShare.None : FileShare.Read)) {
                 Thread.Sleep(int.Parse(args[2]));
             }
             return 0;
@@ -124,7 +124,7 @@ class StubConnLdap {
             int holdMs = Convert.ToInt32(g("holdMs", 0));
             if (holdMs > 0) {
                 //以 ShellExecute 啟動占檔子程序, 不繼承本程序之 stdio 管道, 否則呼叫端要等占檔子程序結束才收到 close
-                var psi = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--hold \"" + fpOut + "\" " + holdMs);
+                var psi = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--hold \"" + fpOut + "\" " + holdMs + " " + (string)g("holdShare", "read"));
                 psi.UseShellExecute = true;
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
                 Process.Start(psi);

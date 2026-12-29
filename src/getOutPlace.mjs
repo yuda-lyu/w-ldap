@@ -1,6 +1,20 @@
 import path from 'path'
 
 
+//preOut, 輸出檔名之前綴, 供辨認本套件之輸出檔
+let preOut = '_wldap_'
+
+
+//reOut, 輸出檔名之完整格式: 前綴加genID()之32碼識別字串
+let reOut = new RegExp(`^${preOut}[0-9A-Za-z]{32}$`)
+
+
+//isOutName, 是否為本套件之輸出檔名
+function isOutName(fn) {
+    return reOut.test(fn)
+}
+
+
 /**
  * 決定exe輸出檔之落點
  *
@@ -13,7 +27,7 @@ import path from 'path'
  * @returns {Object} 回傳物件，fnOut為交給exe之輸出檔名(相對於exe所在資料夾)，fpOut為輸出檔實際之絕對路徑，inTmp為是否落在暫存夾
  */
 function getOutPlace(fdExe, fdTmp, id) {
-    let fn = `_${id}`
+    let fn = `${preOut}${id}`
     let fpTmp = path.win32.join(fdTmp, fn)
     let rel = path.win32.relative(fdExe, fpTmp)
     if (path.win32.isAbsolute(rel)) {
@@ -23,4 +37,5 @@ function getOutPlace(fdExe, fdTmp, id) {
 }
 
 
+export { isOutName }
 export default getOutPlace

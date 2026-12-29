@@ -74,9 +74,29 @@
 - `String.prototype.trim` 依規格視 U+FEFF 為空白,讀入之輸出檔開頭 BOM 不需另剝;`fs.readFileSync(fp, 'utf8')` 不去 BOM.
 - 本庫之 `src/WLdap.mjs` 與 `README.md` 為 CRLF:Edit 工具改多行時會保留 CRLF(改後以 `grep -c` 核對無不帶 CR 之列即可);Write／Edit 之參數內 `﻿` 會被解碼為實體字元,測試中之不可見字元一律以 `String.fromCharCode(0xFEFF)` 表示.
 
+## 大整數、輸入讀法、輸出檔之讀取與清除(ld1811,2026-12-30)之經驗
+
+- **`JSON.parse` 還原函數之第三引數 `context.source`** 於 Node 24.24.0 與 26.15.1 皆可用、結果相同,只有原始值(數字、字串、布林、`null`)才有 `source`.判定超出範圍以 `!Number.isSafeInteger(v)` 加「原文為純整數」兩者併用:只看前者會把小數與指數寫法一併改成字串.帶還原函數與不帶者之差異(Node 26.15.1 實測):`__proto__`、`constructor`、重複鍵、`-0`、`1e400` 之結果相同;巢狀 3000 層以上時帶還原函數者拋 `RangeError`(1000 層正常),本套件之輸出只有數層,且拋錯即以 `not json` 拒絕.
+- **base64 之記憶體用量**:wsemi `b642str`(crypto-js)約為內容之 42 倍,50 MB 內容之單一行程即逾 1 GB;`Buffer.from(text, 'base64')` 加 `u8arr2str` 約 2 倍.量測須以單獨之子行程讀 `process.resourceUsage().maxRSS` 之增加量,由小到大並設記憶體上限;測試取 10 MB 並以倍數(上限 12 倍)斷言,新舊兩者之差距夠大,不受機器影響.
+- **`Buffer.from(…, 'base64')` 不驗格式**(遇不合之字元不拋錯),須先自行驗 base64 字串,再以嚴格 UTF-8 解碼;`Buffer#toString('utf8')` 會以替代字元帶過無效之位元組.
+- **`os.tmpdir()` 原樣回傳環境變數**:`TEMP` 為相對路徑時,每次使用都依當時之工作目錄解讀.要在第一個 `await` 之前就轉成絕對路徑;測試以「呼叫後立即 `process.chdir`」重現.
+- **模擬輸出檔被占用**:替身之占檔模式加 `FileShare.None` 時,node 讀取得 `EBUSY`;`FileShare.Read` 時可讀而刪不掉(清理失敗用).重讀次數與等待以注入 `fs.readFileSync` 之失敗次數量測,另留一案以他程序實際占用.
+- **清除遺留檔之測試只在沙箱自己之 `TEMP` 進行**,並同時放入不應刪除者(他人之檔名、舊格式、多一碼、少一碼、較新、資料夾、連結),逐一斷言仍在;只斷言「該刪的刪了」時,把條件放寬之變異不會轉紅.「恰滿 24 小時」之界線以固定 `Date.now` 之單元測試釘住,不用真實時鐘.
+- **清除須在啟動 exe 之前完成**:清除之目標夾就是本次輸出檔所在之夾,以延遲刪除之注入(`cleanSlow`)驗「刪完才啟動」.
+- **範例可執行之測試**:取 README、JSDoc、`g.mjs` 之原文,只把套件之匯入路徑換成沙箱者,於沙箱以替身執行.JSDoc 之範例缺一個匯入時,產文件與 lint 皆不報錯.
+- **對拍工具**:先植入差異確認驗得出來,再採信「不同 0」;比對範圍排除刻意修正者時,須印出略過筆數.
+- **逐項改回之檢查**:以變異工具之自訂規格(每項一組「原文、改回後之文字、預期轉紅之測試檔」)一次跑完,比逐項手改可重跑,且不必自行還原 `src`.
+
 ## 文件撰寫
 
 - Markdown 表格儲存格內不要出現管線字元(JS 之邏輯或運算子也會切壞表格);URL 後面要先空一格再接括號,否則自動連結會把括號文字吃進網址.
 - 「所有/皆/恆/只」之全稱與限定句是最常寫錯的地方:run01 自檢抓到 5 處過寬或過窄;寫完用 Grep 掃這些字逐句核對.
 - 由搜尋推得之數量(幾個呼叫端、幾處)一定要用全範圍搜尋;run01 曾因只搜 6 檔把「7 個套件 8 處」寫成「兩支」.
 - wsemi 1.9.64 起 `E_OFFLINE_MISSING` 之訊息只列組名並指向「this error 之 `missing` 欄位」,但 `WLdap()` 以字串 reject、無此欄位,透傳會誤導,故該碼之字串由 `WLdap` 自組(只含組名與「呼叫 `ensureBins()` 讀 `err.missing[]`」);沙箱(迷你套件)內驗 `err.missing[]` 時以 `test/tools/wldapHarness.mjs` 之 `runEnsure(fdCase)` 起子行程呼叫沙箱之 `ensureBins()`(環境變數同 `runWLdap`),回傳 `err.missing` 之 JSON.檔案組之 `missing[0].bundle.files[]` 於離線且鏡像缺一檔時,只有缺的那一檔標 `missing: true`(其餘自鏡像取得者為 false),每檔皆附快取與鏡像之完整路徑.
+
+## 歷輪驗證紀錄(2026-12-30 自 state.md 逐字移入)
+
+- 2026-12-06(任務 lw951,第 951 項③,工作樹未提交、未發布;`package.json` 版本 1.0.91 未動):①`opt.timeout` 改以 wsemi `iseint(v, { use: 'timer', min: 1 })` 判定並轉值(RB17):有效整數(1~2147483647,數字或數字字串)原樣交 `execCli`,超界或非預期者視為未給、不設限(2147483647),不再被 `execCli` 退回 120000 毫秒(修前紅:`unit-WLdap` 之計時 36 列中 12 列採用 120000、訊息 1 案回顯原字串;修後全綠);②`judgeResult` 去除手剝 BOM(`trim` 已含 U+FEFF)、`error` 欄改 `isstr`(行為等價,以新增之 BOM 組合案與 `error` 各型別案釘住);③`test/tools/runWLdap.mjs` 新增 `optList`、`recordTimer`、`$special` 供測試記錄 `execCli` 實際採用之逾時.全套 `npm test` 100 passing / 0 failing(含 Docker Samba 整合;基準 96;新增 4 案:`unit-WLdap` 2、`unit-judgeResult` 2);未連動升版,README 已補〈Option: opt.timeout〉與〈Breaking changes: opt.timeout〉.未處理(併他項):L7 併第 917 項、L10 併第 920 項(皆待主控);L1~L3、L5、L6、L8、L11、L13、L14 保留.
+- 2026-11-18(跟跑 wsemi 1.9.64,V20): 離線缺檔(`E_OFFLINE_MISSING`)之訊息不再含路徑與 sha256,`api-ensureBins` 之 T6 兩案、環境變數案、套件根案、主函數字串案與 `unit-WLdap` 之離線缺檔案改驗 `err.missing[]`(含 `bundle.files[]` 逐檔、鏡像欄位),`WLdap()` 之字串改為只含組名與「呼叫 `ensureBins()` 讀 `err.missing[]`」之固定說明(`ensureBins[E_OFFLINE_MISSING]: …`),README 已補放置位置之讀法;全套 `npm test` 96 passing / 0 failing(修前 90 passing + 6 failing);包裝之 2 式變異(字串夾帶快取路徑、改回透傳)各被 `unit-WLdap` 之離線缺檔案與 `api-ensureBins` 之主函數字串案 2/2 殺.
+- 現況(2026-12-15,wsemi 1.9.114;未發布): `src/ensureBins.mjs` 只把使用端之 `opt` 以 `callerOpt` 交給 wsemi `fsEnsureBins`,由 wsemi 一處檢測(非一般物件或不可讀即以 `E_ARG` 拒收,只取自有屬性、每鍵讀一次,不收 `pkgRoot`、`floatingManifestUrl`),本套件不自行解構.測試 `test/unit-ensureBinsOpt.test.mjs`(4 案).
+- 2026-10-29:全套 `npm test` 綠(含 Docker Samba 整合),見該任務(bin-ldap)之修正報告;主控之 scan-bins 工具以 `--only w-ldap` 檢查為 OK.

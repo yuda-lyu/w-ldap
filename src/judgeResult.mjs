@@ -2,13 +2,22 @@ import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
-import b642str from 'wsemi/src/b642str.mjs'
-import j2o from 'wsemi/src/j2o.mjs'
+import u8arr2str from 'wsemi/src/u8arr2str.mjs'
 
 
 let msgNoFile = 'connLDAP exited without output file'
 let msgEmptyError = 'connLDAP reported an empty error'
 let preInvalid = 'invalid output from connLDAP: '
+
+
+//keepBigInt, JSON.parse之還原函數: 超出安全整數範圍(±9007199254740991)之整數改以原文字串回傳(AD之64位元整數屬性如accountExpires, 轉為數字會改變其值), 範圍內之整數、小數與指數寫法維持JSON.parse之值
+//  原文取自第三引數之source(只有原始值才有; Node.js 24與26實測可用)
+function keepBigInt(k, v, ctx) {
+    if (typeof v === 'number' && !Number.isSafeInteger(v) && /^-?\d+$/.test(ctx.source)) {
+        return ctx.source
+    }
+    return v
+}
 
 
 //judgeExec, 判定執行器結果, 失敗回拒絕訊息, 成功回null
@@ -84,18 +93,20 @@ function judgeFile(file) {
         return rErr(`${preInvalid}not base64`)
     }
 
-    //str
-    let rs = b642str(text, { returnWithStateAndMsg: true })
+    //str, 以Buffer解base64(listUsers之輸出可達數十MB, wsemi之b642str用crypto-js, 記憶體用量為內容之數十倍), 再以嚴格之UTF-8解碼, 不合者不以替代字元帶過
+    let rs = u8arr2str(Buffer.from(text, 'base64'), { returnWithStateAndMsg: true })
     if (rs.state !== 'success') {
         return rErr(`${preInvalid}not utf-8 text`)
     }
 
     //output
-    let rj = j2o(rs.msg, { returnWithStateAndMsg: true })
-    if (rj.state !== 'success') {
+    let output = null
+    try {
+        output = JSON.parse(rs.msg, keepBigInt)
+    }
+    catch (err) {
         return rErr(`${preInvalid}not json`)
     }
-    let output = rj.msg
     if (!isobj(output)) {
         return rErr(`${preInvalid}not an object`)
     }
@@ -131,11 +142,13 @@ function judgeFile(file) {
  *
  * 判定順序(先命中者決定結局)：exe啟動失敗、逾時、非0離開碼、輸出檔不存在、輸出檔讀取失敗或內容不合格式、具error鍵、具success鍵、兩鍵皆無
  *
+ * 輸出內容之整數超出安全整數範圍(-9007199254740991至9007199254740991)者以原文字串回傳，範圍內之整數、小數與指數寫法為數字
+ *
  * @ignore
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Object} [opt.exec={}] 輸入執行器結果物件，格式同wsemi之execCli回傳：ok、code、error、stdout、stderr
  * @param {Number} [opt.timeoutMs=null] 輸入執行器之逾時毫秒數，僅用於組逾時訊息
- * @param {Object} [opt.file={}] 輸入輸出檔讀取結果物件，state為'missing'代表不存在，'unreadable'代表存在但讀取失敗(msg為原因)，'read'代表已讀取(text為內容)
+ * @param {Object} [opt.file={}] 輸入輸出檔讀取結果物件，state為'missing'代表不存在，'unreadable'代表存在但讀取失敗(msg為原因)，'read'代表已讀取(text為內容)；exe未正常結束者不讀輸出檔，可給null
  * @returns {Object} 回傳結果物件，state為'success'時msg為resolve值：success之值，該值為falsy時為整個輸出物件；state為'error'時msg為拒絕訊息字串：exe啟動失敗為'spawn[<code>]: <message>'，逾時為'timeout[<ms>ms]:\n<exe輸出>'，非0離開碼為'code[<N>]:\n<exe輸出>'，輸出檔不存在為'connLDAP exited without output file'，內容不合格式為'invalid output from connLDAP: <原因>'，error為空字串為'connLDAP reported an empty error'，其餘為exe回報之error原文
  * @example
  * let r = judgeResult({ exec: { ok: true, code: 0, error: '', stdout: '', stderr: '' }, timeoutMs: 1000, file: { state: 'missing' } })

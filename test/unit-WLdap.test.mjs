@@ -154,8 +154,8 @@ describe('unit-WLdap', function() {
             let r = stub('nomutate', { file: 'echo' }, { input })
             assert.strict.equal(r.outcome, 'resolve', JSON.stringify(r.value))
             assert.strict.deepEqual(r.after, r.before)
-            //內部輸出檔名由 WLdap 決定(非呼叫端給的 caller-value): 相對於 exe 所在資料夾指向暫存夾之相對路徑, 檔名為 _<id>
-            assert.ok(/^(\.\.\\)+tmp\\_[0-9A-Za-z]{32}$/.test(r.value['__System:OutputFilename']), r.value['__System:OutputFilename'])
+            //內部輸出檔名由 WLdap 決定(非呼叫端給的 caller-value): 相對於 exe 所在資料夾指向暫存夾之相對路徑, 檔名為 _wldap_<id>
+            assert.ok(/^(\.\.\\)+tmp\\_wldap_[0-9A-Za-z]{32}$/.test(r.value['__System:OutputFilename']), r.value['__System:OutputFilename'])
             assert.strict.deepEqual(Object.keys(r.value).sort(), ['__System:OutputFilename', 'account', 'ldappath', 'mode', 'password'])
         })
 
@@ -296,7 +296,7 @@ describe('unit-WLdap', function() {
         it('輸出檔落在作業系統暫存夾而非 exe 所在之快取夾, 用畢即刪(制式規格 §9)', function() {
             let r = stub('outplace', { file: 'echo' })
             assert.strict.equal(r.outcome, 'resolve', JSON.stringify(r.value))
-            //替身記錄之輸出檔實際路徑: 在沙箱的 TEMP(tmp/)之下, 檔名即交給 exe 之 __System:OutputFilename 去掉相對前綴後的 _<id>
+            //替身記錄之輸出檔實際路徑: 在沙箱的 TEMP(tmp/)之下, 檔名即交給 exe 之 __System:OutputFilename 去掉相對前綴後的 _wldap_<id>
             let fdTmpCase = path.join(fdRoot, 'outplace', 'tmp')
             let fpOut = path.resolve(r.stubOutPath)
             assert.strict.equal(path.dirname(fpOut).toLowerCase(), fdTmpCase.toLowerCase(), r.stubOutPath)
@@ -316,15 +316,28 @@ describe('unit-WLdap', function() {
             //快取放在以 subst 暫掛的磁碟機(W_BIN_CACHE=<代號>:\), 暫存夾(TEMP)在沙箱所在之磁碟機
             let m = h.withSubstDrive(fdDrive, (letter) => {
                 let r = h.runWLdap(fd, { input: base() }, { W_BIN_CACHE: `${letter}:\\` })
-                return { letter, r }
+                //另於快取夾與暫存夾各放一個 48 小時前遺留之輸出檔, 由下一個行程呼叫一次
+                let fdBundle = path.dirname(r.stubOutPath)
+                let fdTmpCase = path.join(fd, 'tmp')
+                let t = new Date(Date.now() - 48 * 3600 * 1000)
+                for (let fdt of [fdBundle, fdTmpCase]) {
+                    let fp = path.join(fdt, `_wldap_${'0'.repeat(32)}`)
+                    fs.writeFileSync(fp, 'x', 'utf8')
+                    fs.utimesSync(fp, t, t)
+                }
+                let r2 = h.runWLdap(fd, { input: base() }, { W_BIN_CACHE: `${letter}:\\` })
+                return { letter, r, r2 }
             })
             if (m === null) {
                 this.skip()
             }
-            let { letter, r } = m.value
+            let { letter, r, r2 } = m.value
             assert.strict.equal(r.outcome, 'resolve', JSON.stringify(r.value))
-            //交給 exe 的是不含路徑之 _<id>(無相對路徑可達暫存夾), exe 寫在快取夾(此處即 <代號>:\w-ldap\<組識別>\)
-            assert.ok(/^_[0-9A-Za-z]{32}$/.test(r.value['__System:OutputFilename']), r.value['__System:OutputFilename'])
+            //遺留之輸出檔只清除本次輸出檔所在之資料夾(此處為快取夾)者, 組內之檔不動(快取夾之檢查見下)
+            assert.strict.equal(r2.outcome, 'resolve', JSON.stringify(r2.value))
+            assert.strict.deepEqual(r2.filesInTmp, [`_wldap_${'0'.repeat(32)}`])
+            //交給 exe 的是不含路徑之 _wldap_<id>(無相對路徑可達暫存夾), exe 寫在快取夾(此處即 <代號>:\w-ldap\<組識別>\)
+            assert.ok(/^_wldap_[0-9A-Za-z]{32}$/.test(r.value['__System:OutputFilename']), r.value['__System:OutputFilename'])
             assert.ok(r.stubOutPath.toLowerCase().startsWith(`${letter}:\\w-ldap\\`.toLowerCase()), r.stubOutPath)
             //用畢即刪: 快取夾(經 fdDrive 檢視)只剩 exe, 暫存夾無檔
             assert.strict.deepEqual(h.listFiles(fdDrive).map((f) => path.posix.basename(f)), ['connLDAP.net4.8.exe'])
