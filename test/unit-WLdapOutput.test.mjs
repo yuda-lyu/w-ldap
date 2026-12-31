@@ -186,12 +186,15 @@ describe('unit-WLdapOutput', function() {
             assert.deepEqual(h.runWLdap(fd, { input: base() }).filesInTmp, [])
         })
 
-        it('清除於啟動 exe 之前完成: 呼叫結束時遺留之檔已不在', function() {
+        it('清除於啟動 exe 之前完成: 全部遺留檔刪除完成後才啟動 exe', function() {
             let fd = sandbox('clean-first', ok)
-            let fp = path.join(fd, 'tmp', `_wldap_${'9'.repeat(32)}`)
-            let r = h.runWLdap(fd, { cleanSlow: 1500, calls: [{ input: base(), stale: fp }] }) //列舉延後 1.5 秒, 遠長於替身之執行時間
-            assert.equal(r.list[0].outcome, 'resolve', JSON.stringify(r.list[0].value))
-            assert.equal(r.list[0].staleLeft, false)
+            let fns = ['7', '8', '9'].map((s) => `_wldap_${s.repeat(32)}`)
+            fns.forEach((fn) => put(path.join(fd, 'tmp', fn), 48 * hour))
+            let r = h.runWLdap(fd, { input: base(), cleanSlow: 300, recordOrder: true }) //列舉延後: 未等清除即啟動者, 啟動之紀錄必在刪除之前
+            assert.equal(r.outcome, 'resolve', JSON.stringify(r.value))
+            assert.deepEqual([...r.order.slice(0, -1)].sort(), fns.map((fn) => `unlink ${fn}`))
+            assert.equal(r.order.at(-1), 'spawn connLDAP.net4.8.exe')
+            assert.deepEqual(r.filesInTmp, [])
         })
 
         it('列舉或刪除失敗 → 略過, 不影響呼叫之結果', function() {

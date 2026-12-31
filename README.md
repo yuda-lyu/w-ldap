@@ -86,9 +86,9 @@ test()
 ### Input and options
 
 - `input` and `opt` must be plain objects. Only their own properties are read, each one once. Anything else as `input` (an array, a class instance, `null`, ...) rejects with `invalid input`; anything else as `opt` counts as not given.
-- `mode`, `account`, `password` and `ldappath` are required. A missing, empty or unreadable one rejects with a fixed string and nothing is started: `input.mode needs to be 'logIn' or 'listUsers'`, `invalid input.account`, `invalid input.password`, `invalid input.ldappath`. There is no default server: `ldappath` is never replaced by another address.
+- `mode`, `account`, `password` and `ldappath` are required, and they are checked in this order. A missing, empty or unreadable one (all four are missing in `{}`) rejects with a fixed string and nothing is started: `input.mode needs to be 'logIn' or 'listUsers'`, `invalid input.account`, `invalid input.password`, `invalid input.ldappath`. There is no default server: `ldappath` is never replaced by another address.
 - Every rejection is a string. The strings written by this package contain neither the account nor the password.
-- `opt.debug` (default `false`) and `opt.funLog` (default `console.warn`): with `debug: true`, an unknown key of `opt` or a value that is not used is reported once per process. The warning names the key, never the value.
+- `opt.debug` (default `false`) and `opt.funLog` (default `console.warn`): with `debug: true`, an unknown key of `opt` or a value that is not used is reported once per process. The warning never contains the value. It names an unknown key only when the key is a short identifier (at most 32 letters, digits, `_` or `$`, not starting with a digit); all other unknown keys, such as `'time-out'`, share one warning without a name.
 
 ### Integers in the result
 
@@ -154,7 +154,7 @@ Source: `bin/connLDAP/` of the GitHub repository `yuda-lyu/w-ldap`, pinned to th
       }
   }
   ```
-- **Output file**: the executable writes its result to a file next to itself, named from a relative path given by `WLdap`. `WLdap` points it to the operating system's temporary folder (`os.tmpdir()`), reads it and deletes it, so nothing is written into the bundle folder (which may be shared or read-only). If the temporary folder and the bundle folder are on different drives, a relative path does not exist and the file is written into the bundle folder instead (which then must be writable).
+- **Output file**: the executable writes its result to a file next to itself, named from a relative path given by `WLdap`. `WLdap` points it to the operating system's temporary folder (`os.tmpdir()`), reads it and deletes it, so nothing is written into the bundle folder (which may be shared or read-only). If the temporary folder and the bundle folder are on different drives or different network shares (also two shares of the same server), no relative path leads from one to the other and the file is written into the bundle folder instead (which then must be writable).
   - The file name is `_wldap_` followed by 32 letters and digits.
   - If another program (a virus scanner, a backup, ...) holds the finished file, `WLdap` reads it again for up to about 2 seconds before it rejects.
   - A file can be left behind when the process ends in the middle of a call. The first call of each process removes such files from the folder it uses: only regular files whose whole name has the form above and that were last modified more than 24 hours ago. Nothing else is touched, and a file that cannot be removed is skipped.
@@ -184,6 +184,12 @@ When `timeout` is not given, or is anything else (`0`, a negative or fractional 
 - **`input` and `opt` must be plain objects, and only their own properties are used.** Before: a class instance and inherited properties were accepted. Now: such an `input` rejects with `invalid input`, a missing own property rejects like one that is not given, and such an `opt` counts as not given. What to do: pass a plain object, for example `{ mode, account, password, ldappath }` or `{ ...settings }`.
 - **A property that cannot be read no longer rejects with an `Error` object.** Before: an error thrown by a getter of `input` or `opt` was passed on. Now: a property of `input` rejects with its fixed string (such as `invalid input.account`), a property of `opt` counts as not given. What to do: nothing, unless your code expects that `Error`.
 - **The output file is named `_wldap_<32 letters and digits>`** (before: `_<32 letters and digits>`), and files left behind are removed as described under *Output file*. Files with the old name are not removed. What to do: nothing, unless a rule of yours (such as a virus scanner exclusion) refers to the old name; old files in the temporary folder can be deleted by hand.
+
+### Breaking changes: output file on network shares, empty input (after 1.0.109)
+
+- **Two shares of the same server count as different places for the output file.** Before: with the bundle folder on one share and the temporary folder on another share of the same server (such as `\\server\a` and `\\server\b`), the output file was meant for the temporary folder. Now: it is written into the bundle folder, as for different drives. What to do: make the bundle folder writable in this case, or put `W_BIN_CACHE` and `TEMP` on the same share or drive.
+- **An `input` without any property rejects with the string of its first missing property.** Before: `{}`, or no `input` at all, rejected with `invalid input`. Now: it rejects with `input.mode needs to be 'logIn' or 'listUsers'`, like any other plain object without `mode`; `invalid input` is only used when `input` is not a plain object. What to do: change code that compares the string for this case.
+- **A plain object with a `Symbol.toStringTag` is accepted as `input`.** Before: it rejected with `invalid input`. What to do: nothing.
 
 ## 用法
 前置條件:Windows、.NET Framework(預設 4.8)、可連線之 AD 與有效帳密;首次使用會自 GitHub 下載執行檔(離線部署見〈External executables〉)。把 `{account}` 等佔位字換成實際值。

@@ -10,7 +10,7 @@ import h from './tools/wldapHarness.mjs'
 
 //測試自行建立docker容器供Samba AD DC服務(映像以test/tools/sambaAd/之Dockerfile自建), 測試結束即銷毀, 故需環境已安裝並啟動docker(Linux容器模式)
 //容器對外埠固定為8990且只綁127.0.0.1; 映像保留供下次沿用(Dockerfile與entrypoint.sh內容未變即不重建、不需連網), 首次建置需下載debian與samba套件
-//斷言之依據: WLdap之JSDoc與CLAUDE_rulebook.md之規則(RB編號)、已知限制; 括號內S編號對應規則帳本之測試表
+//斷言之依據: WLdap之JSDoc與sgud/rule/rulebook.md之規則(RB編號)、已知限制; 括號內S編號對應規則帳本之測試表
 //WLdap以子行程於沙箱呼叫真exe(同unit-WLdap; 沙箱test/_tmp/api-ldap-sambaAd/, after刪除); exe只能在Windows執行, 非Windows整支略過
 
 

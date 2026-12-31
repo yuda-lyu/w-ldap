@@ -3,12 +3,13 @@
 // case.json: input、opt、freeze、seal、extra('bigint'|'circular')、fakePlatform、parallel(並發次數)、
 //   optList(依序以各 opt 呼叫一次, 每次回報結局與 exe 之計時器)、recordTimer(記錄啟動 exe 後緊接之 setTimeout 延遲, 即 execCli 實際採用之逾時毫秒)
 //   calls(依序呼叫, 各項為 { input, inputShape, opt, optShape, proto, funLog, stale }):
-//     inputShape、optShape 為 { kind, throwKeys, countKeys }: kind 為 'inherit'(全部鍵皆為繼承)、'class'(類別實例)、'nullProto'(無原型)、'array'(陣列另掛各鍵); throwKeys 之鍵改為讀取即拋錯; countKeys 之鍵改為計次之存取器(回傳原值)
+//     inputShape、optShape 為 { kind, throwKeys, countKeys }: kind 為 'inherit'(全部鍵皆為繼承)、'class'(類別實例)、'nullProto'(無原型)、'array'(陣列另掛各鍵)、'tagged'(一般物件另掛 Symbol.toStringTag); throwKeys 之鍵改為讀取即拋錯; countKeys 之鍵改為計次之存取器(回傳原值)
 //     proto 為呼叫當下另掛於 Object.prototype 之鍵值(同步讀取結束即移除); funLog 為 true 時以記錄用函數為 opt.funLog; stale 為呼叫前先建立之檔(最後修改於 48 小時前)
 //   readFail({ code, times }: 讀取輸出檔之前 times 次改為拋出該代碼之錯誤)、cleanFail('readdir'|'unlink': fs.promises 之該函數改為拒絕)、cleanSlow(fs.promises.readdir 延後之毫秒)、
 //   chdirTo(呼叫後立即切換工作目錄)、slowMirror({ fd, ms }: 於 127.0.0.1 起一個每次請求延遲 ms 之鏡像並設為 W_BIN_MIRROR)
+//   recordOrder(記錄遺留檔刪除完成與啟動子行程之先後)
 //   input、opt 內 JSON 無法承載之值以 { $special: <special 之鍵> } 表示
-// 結果另含 outReads(讀取輸出檔之次數)、waits(讀取輸出檔失敗後所設計時器之毫秒)、mirrorHits(慢鏡像回應檔案之次數)
+// 結果另含 outReads(讀取輸出檔之次數)、waits(讀取輸出檔失敗後所設計時器之毫秒)、mirrorHits(慢鏡像回應檔案之次數)、order(recordOrder 之紀錄)
 import fs from 'fs'
 import path from 'path'
 import util from 'util'
@@ -101,6 +102,27 @@ if (c.cleanSlow) {
     }
 }
 
+//recordOrder, 依發生先後記錄: 遺留檔刪除完成('unlink <檔名>', 只記本套件之輸出檔名)與啟動子行程('spawn <檔名>')
+//  須在載入 WLdap 之前包好(並同步 ESM 具名匯出), 使 execCli 之 import { spawn } 取得包裝後之函數
+let order = []
+if (c.recordOrder) {
+    let origUnlink = fs.promises.unlink
+    fs.promises.unlink = async (...args) => {
+        let r = await origUnlink(...args)
+        let fn = path.basename(String(args[0]))
+        if (fn.startsWith('_wldap_')) {
+            order.push(`unlink ${fn}`)
+        }
+        return r
+    }
+    let origSpawn = cp.spawn
+    cp.spawn = function(...args) {
+        order.push(`spawn ${path.basename(String(args[0]))}`)
+        return origSpawn.apply(this, args)
+    }
+    syncBuiltinESMExports()
+}
+
 //slowMirror, 只聽 127.0.0.1
 let mirrorHits = 0
 let srv = null
@@ -169,6 +191,9 @@ let shape = (v, spec, reads) => {
     }
     else if (spec.kind === 'array') {
         o = Object.assign([], o)
+    }
+    else if (spec.kind === 'tagged') {
+        Object.defineProperty(o, Symbol.toStringTag, { value: 'Settings' })
     }
     let define = (k, fn) => {
         reads[k] = 0
@@ -267,8 +292,7 @@ else if (c.calls) {
                 delete Object.prototype[k]
             }
         })
-        let staleLeft = s.stale ? fs.existsSync(s.stale) : null //呼叫結束之當下, 事先建立之檔是否仍在
-        r.list.push({ ...x, inputReads, optReads, warns, logs: logs.slice(), timers: timers.slice(), staleLeft })
+        r.list.push({ ...x, inputReads, optReads, warns, logs: logs.slice(), timers: timers.slice() })
     }
 }
 else {
@@ -314,4 +338,5 @@ r.logs = logs
 r.outReads = outReads
 r.waits = waits
 r.mirrorHits = mirrorHits
+r.order = order
 process.stdout.write('RESULT ' + JSON.stringify(r) + '\n')

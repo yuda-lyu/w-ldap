@@ -2,7 +2,7 @@ import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
-import u8arr2str from 'wsemi/src/u8arr2str.mjs'
+import b642str from 'wsemi/src/b642str.mjs'
 
 
 let msgNoFile = 'connLDAP exited without output file'
@@ -12,6 +12,7 @@ let preInvalid = 'invalid output from connLDAP: '
 
 //keepBigInt, JSON.parse之還原函數: 超出安全整數範圍(±9007199254740991)之整數改以原文字串回傳(AD之64位元整數屬性如accountExpires, 轉為數字會改變其值), 範圍內之整數、小數與指數寫法維持JSON.parse之值
 //  原文取自第三引數之source(只有原始值才有; Node.js 24與26實測可用)
+//  不用wsemi之j2o(opt.useUnsafeIntText): 兩者只在巢狀約2000層以上之JSON結果不同(此處為not json, j2o解析成功), 其餘相同
 function keepBigInt(k, v, ctx) {
     if (typeof v === 'number' && !Number.isSafeInteger(v) && /^-?\d+$/.test(ctx.source)) {
         return ctx.source
@@ -93,8 +94,8 @@ function judgeFile(file) {
         return rErr(`${preInvalid}not base64`)
     }
 
-    //str, 以Buffer解base64(listUsers之輸出可達數十MB, wsemi之b642str用crypto-js, 記憶體用量為內容之數十倍), 再以嚴格之UTF-8解碼, 不合者不以替代字元帶過
-    let rs = u8arr2str(Buffer.from(text, 'base64'), { returnWithStateAndMsg: true })
+    //str, 解base64並以嚴格之UTF-8解碼, 不合者不以替代字元帶過; b642str不驗證base64格式, 故須先經上列檢查
+    let rs = b642str(text, { returnWithStateAndMsg: true })
     if (rs.state !== 'success') {
         return rErr(`${preInvalid}not utf-8 text`)
     }

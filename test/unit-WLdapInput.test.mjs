@@ -57,11 +57,9 @@ describe('unit-WLdapInput', function() {
         h.rmrf(fdRoot)
     })
 
-    it('input 非一般物件(類別實例、全部鍵皆為繼承、陣列、原始值、Map 等)或為空物件 → invalid input, 不啟動', function() {
+    it('input 非一般物件(類別實例、全部鍵皆為繼承、陣列、原始值、Map 等) → invalid input, 不啟動', function() {
         let rows = [
-            ['未給', { input: { $special: 'undefined' } }],
             ['null', { input: null }],
-            ['空物件', { input: {} }],
             ['數字', { input: 5 }],
             ['字串', { input: 'abc' }],
             ['布林', { input: true }],
@@ -78,10 +76,35 @@ describe('unit-WLdapInput', function() {
         assert.equal(r.stubPid, null)
     })
 
-    it('無原型之 input 為一般物件, 正常呼叫', function() {
-        let r = runCalls('input-nullproto', [{ input: base(), inputShape: { kind: 'nullProto' } }])
-        assert.equal(r.list[0].outcome, 'resolve', JSON.stringify(r.list[0].value))
-        assert.equal(r.list[0].value.password, pw)
+    it('空物件與未給之 input 為缺鍵之一般物件 → 以第一個缺少之鍵 mode 之固定字串拒絕, 不啟動', function() {
+        let rows = [
+            ['空物件', { input: {} }],
+            ['無原型之空物件', { input: {}, inputShape: { kind: 'nullProto' } }],
+            ['帶 Symbol.toStringTag 之空物件', { input: {}, inputShape: { kind: 'tagged' } }],
+            ['未給', { input: { $special: 'undefined' } }],
+        ]
+        let r = runCalls('input-empty', rows.map((x) => x[1]))
+        assert.deepEqual(rows.flatMap((x, i) => badReject(x[0], r.list[i], msgMode)), [])
+        assert.equal(r.stubPid, null)
+    })
+
+    it('無原型或帶 Symbol.toStringTag 之 input 為一般物件, 正常呼叫', function() {
+        for (let kind of ['nullProto', 'tagged']) {
+            let r = runCalls(`input-${kind}`, [{ input: base(), inputShape: { kind } }])
+            assert.equal(r.list[0].outcome, 'resolve', `${kind}: ${JSON.stringify(r.list[0].value)}`)
+            assert.equal(r.list[0].value.password, pw, kind)
+        }
+    })
+
+    it('帶 Symbol.toStringTag 之 input 缺鍵 → 仍以該鍵之固定字串拒絕', function() {
+        let rows = keys.map((k) => {
+            let input = base()
+            delete input[k]
+            return [k, { input, inputShape: { kind: 'tagged' } }]
+        })
+        let r = runCalls('input-tagged-keys', rows.map((x) => x[1]))
+        assert.deepEqual(rows.flatMap((x, i) => badReject(x[0], r.list[i], msgOf[x[0]])), [])
+        assert.equal(r.stubPid, null)
     })
 
     it('input 之必要鍵: 缺少、空字串、非字串、無法讀取者以該鍵之固定字串拒絕, 不啟動', function() {
@@ -206,6 +229,17 @@ describe('unit-WLdapInput', function() {
         ])
         assert.deepEqual(r.list[0].logs, [])
         assert.deepEqual(r.list[1].warns, [])
+    })
+
+    it('opt.debug 為 true → 未知之鍵只有短識別字(至多 32 字元)者帶鍵名, 其餘合為一則而不帶鍵名', function() {
+        let k32 = `$${'k'.repeat(31)}`
+        let opt = { 'time-out': 1, 'bad key': 2, '1st': 3, [`${k32}k`]: 4, '逾時': 5, [k32]: 6, 'debug': true }
+        let r = runCalls('opt-debug-names', [{ input: base(), opt, funLog: true }])
+        assert.equal(r.list[0].outcome, 'resolve', JSON.stringify(r.list[0].value))
+        let of = (s) => r.list[0].warns.filter((x) => x.info.key === s).map((x) => x.msg)
+        assert.equal(r.list[0].warns.length, 2)
+        assert.deepEqual(of(''), ['[w-ldap WLdap] invalid opt: unknown option, ignored'])
+        assert.deepEqual(of(k32), [`[w-ldap WLdap] invalid opt.${k32}: unknown option, ignored`])
     })
 
     it('opt.debug 為 true 而未給 opt.funLog → 警告寫 console; opt.debug 非恰為 true 或給有效值 → 不警告', function() {
